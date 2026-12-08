@@ -1,0 +1,45 @@
+{
+  "name": "hello-env",
+  "version": "0.1.0",
+  "description": "Ficheros .env cifrados con Windows Hello (TPM) o Touch ID (Secure Enclave): cada descifrado pide huella, cara o PIN",
+  "author": "JanselLopez",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JanselLopez/hello-env.git"
+  },
+  "homepage": "https://github.com/JanselLopez/hello-env#readme",
+  "bugs": "https://github.com/JanselLopez/hello-env/issues",
+  "main": "src/index.js",
+  "bin": {
+    "hello-env": "bin/hello-env.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:hello": "node test-manual/hello-real.js",
+    "test:cli-real": "node test-manual/cli-real.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "win32",
+    "darwin"
+  ],
+  "keywords": [
+    "dotenv",
+    "env",
+    "secrets",
+    "windows-hello",
+    "tpm",
+    "touch-id",
+    "secure-enclave",
+    "macos"
+  ],
+  "license": "MIT"
+}

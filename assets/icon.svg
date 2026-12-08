@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="hello-env">
+  <defs>
+    <linearGradient id="he-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+  <!-- arco del candado -->
+  <path d="M40 58 V42 a24 24 0 0 1 48 0 V58" fill="none" stroke="url(#he-g)" stroke-width="11" stroke-linecap="round"/>
+  <!-- cuerpo -->
+  <rect x="16" y="52" width="96" height="70" rx="18" fill="url(#he-g)"/>
+  <!-- huella -->
+  <g fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" transform="translate(0 4)">
+    <path d="M64 89 v15"/>
+    <path d="M57 106 v-17 a7 7 0 0 1 14 0 v8"/>
+    <path d="M50 101 v-12 a14 14 0 0 1 28 0 v12"/>
+    <path d="M43 96 v-7 a21 21 0 0 1 42 0 v5"/>
+    <path d="M37 82 a27 27 0 0 1 54 0"/>
+  </g>
+</svg>
