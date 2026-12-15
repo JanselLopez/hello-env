@@ -117,6 +117,20 @@ function updateFile(file, change, { provider = helloProvider, who } = {}) {
   return true;
 }
 
+// Como updateFile, pero `change` puede tardar (abre un editor). Un solo gesto:
+// la clave de datos se queda en memoria hasta volver a cifrar.
+async function editFile(file, change, { provider = helloProvider, who } = {}) {
+  const before = fs.readFileSync(file, 'utf8');
+  const [{ doc, dataKey, text }] = openFiles([file], { provider, who });
+  const next = await change(text);
+  if (next == null || next === text) return false;
+  if (fs.readFileSync(file, 'utf8') !== before) {
+    throw new Error(`${file} cambió mientras lo editabas; no lo piso. Vuelve a editarlo`);
+  }
+  writeAtomic(file, envfile.serialize(envfile.reseal(doc, dataKey, next)));
+  return true;
+}
+
 function setVarInFile(file, name, value, opts) {
   return updateFile(file, (text) => setVar(text, name, value), opts);
 }
@@ -160,6 +174,7 @@ module.exports = {
   encryptText,
   encryptFile,
   encryptFiles,
+  editFile,
   setVarInFile,
   unsetVarInFile,
   recoverFile,

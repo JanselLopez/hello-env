@@ -1,6 +1,6 @@
 {
   "name": "hello-env",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ficheros .env cifrados con Windows Hello (TPM) o Touch ID (Secure Enclave): cada descifrado pide huella, cara o PIN",
   "author": "JanselLopez",
   "repository": {

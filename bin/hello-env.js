@@ -6,6 +6,7 @@ const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 const lib = require('../src/index');
 const project = require('../src/project');
+const { pickEditor, quoteArg, editText, diffVars } = require('../src/edit');
 
 const HELP = `hello-env: .env cifrados con Windows Hello (Windows) o Touch ID (macOS)
 
@@ -15,7 +16,9 @@ Uso:
       Windows Hello o Touch ID (si falta algo abre la pantalla para configurarlo),
       la clave en el TPM o el Secure Enclave, cifrar los .env (.env, .env.local, .env.prod...),
       .gitignore y scripts de package.json. Sin FICHEROS busca todos los .env*
-      menos las plantillas (.env.example...). Se puede repetir: lo hecho se salta.
+      menos las plantillas (.env.example...) y te deja elegir cuáles cifrar.
+      Para cifrar solo uno: hello-env init .env.prod
+      Se puede repetir: lo hecho se salta.
       --yes  acepta lo recomendado sin preguntar (sin frase de recuperación)
 
   hello-env encrypt [ENTRADA=.env] [-o SALIDA] [--key NOMBRE] [--recovery] [--rm]
@@ -28,6 +31,11 @@ Uso:
       Con varios -f, cada fichero pisa a los anteriores; los cifrados juntos
       se abren con un solo gesto. Sin --override no pisa variables que ya existan.
 
+  hello-env edit [FICHERO] [--editor COMANDO]
+      Abre el fichero descifrado en tu editor y lo vuelve a cifrar al cerrar
+      (un solo gesto). Vale ".env.prod" o ".env.prod.enc". Editor: --editor,
+      VISUAL, EDITOR o el del sistema. Mientras editas hay una copia en claro en
+      una carpeta temporal tuya, que se borra al terminar.
   hello-env set NOMBRE [-f .env.enc]      Pide el valor (oculto) y lo guarda
   hello-env unset NOMBRE [-f .env.enc]    Quita la variable
   hello-env decrypt [-f .env.enc] [--recovery]
@@ -59,6 +67,10 @@ function parseArgs(argv) {
     }
     else if (a === '-o' || a === '--out') out.out = argv[++i];
     else if (a === '--key') out.key = argv[++i];
+    else if (a === '--editor') {
+      out.editor = argv[++i];
+      if (!out.editor) throw new Error('--editor necesita un comando');
+    }
     else if (a === '--recovery') out.recovery = true;
     else if (a === '--rm') out.rm = true;
     else if (a === '--override') out.override = true;
@@ -78,6 +90,9 @@ function lines() {
   if (!input.rl) {
     const tty = Boolean(process.stdin.isTTY);
     const rl = readline.createInterface({ input: process.stdin, output: process.stderr, terminal: tty });
+    if (tty) input.closed = false; // reabierto después de ceder la terminal al editor
+    // Ctrl+C o Ctrl+D en una pregunta es salir, no aceptar la respuesta por defecto.
+    if (tty) rl.on('close', () => { if (input.rl === rl) { process.stderr.write('\n'); process.exit(130); } });
     rl._writeToOutput = (s) => { if (!input.muted) process.stderr.write(s); };
     rl.on('line', (l) => { const w = input.waiters.shift(); if (w) w(l); else input.queue.push(l); });
     rl.on('close', () => { input.closed = true; while (input.waiters.length) input.waiters.shift()(''); });
@@ -87,7 +102,9 @@ function lines() {
 }
 
 function closeInput() {
-  if (input.rl) { input.rl.close(); input.rl = null; }
+  const { rl } = input;
+  input.rl = null;
+  if (rl) rl.close();
 }
 
 function readLine(prompt, hidden = false) {
@@ -131,6 +148,17 @@ async function ask(question, def = true) {
     if (YES.includes(a)) return true;
     if (NO.includes(a)) return false;
     console.error('  Responde s o n (aquí no se escribe la frase; te la pido justo después).');
+  }
+}
+
+// Cuáles de los .env encontrados se cifran.
+async function chooseFiles(files) {
+  files.forEach((f, i) => console.error(`    ${i + 1}) ${f}`));
+  for (;;) {
+    const a = await readLine('¿Cuáles cifro? (Enter = todos; números o nombres, p. ej. 2 o 1,3; n = ninguno) ');
+    const chosen = project.parseSelection(a, files);
+    if (chosen) return chosen;
+    console.error(`  No entiendo "${a.trim()}". Usa los números de la lista.`);
   }
 }
 
@@ -187,8 +215,12 @@ async function initProject(o, key) {
   const confirm = (q, def = true) => (o.yes ? Promise.resolve(def) : ask(q, def));
   const hello = lib.helloProvider;
   const here = fs.readdirSync('.');
-  const plain = o._.length ? o._ : project.findEnvFiles(here);
-  for (const f of plain) if (!fs.existsSync(f)) throw new Error(`No existe ${f}`);
+  const asked = [...new Set([...o._, ...(o.files || [])])];
+  const plain = asked.length ? asked : project.findEnvFiles(here);
+  for (const f of plain) {
+    if (!fs.existsSync(f)) throw new Error(`No existe ${f}`);
+    if (f.endsWith('.enc')) throw new Error(`${f} ya está cifrado; pasa el .env en claro`);
+  }
 
   console.error(`\n[1/5] ${HELLO}`);
   if (hello.supported()) {
@@ -218,10 +250,19 @@ async function initProject(o, key) {
   console.error('\n[3/5] Ficheros .env');
   const encBefore = project.findEncFiles(here);
   const both = plain.filter((f) => fs.existsSync(`${f}.enc`));
-  const todo = plain.filter((f) => !fs.existsSync(`${f}.enc`));
+  let todo = plain.filter((f) => !fs.existsSync(`${f}.enc`));
   if (encBefore.length) console.error(`  Ya cifrados: ${encBefore.join(', ')}`);
   for (const f of both) console.error(`  Ojo: ${f} sigue en claro junto a ${f}.enc. No lo toco; bórralo si ya está todo en ${f}.enc.`);
-  if (todo.length) {
+  const found = todo;
+  if (todo.length > 1 && asked.length === 0 && !o.yes) {
+    console.error('  Sin cifrar:');
+    todo = await chooseFiles(todo);
+    const left = found.filter((f) => !todo.includes(f));
+    if (left.length) console.error(`  Se quedan en claro, sin tocar: ${left.join(', ')}`);
+  }
+  if (found.length && todo.length === 0) {
+    console.error('  Saltado.');
+  } else if (todo.length) {
     if (await confirm(`¿Cifrar ${todo.join(', ')} y borrar ${todo.length > 1 ? 'los originales' : 'el original'}?`)) {
       const pairs = todo.map((f) => ({ input: f, output: `${f}.enc` }));
       let recovery;
@@ -363,10 +404,48 @@ async function ejectProject(o, key) {
   return 0;
 }
 
-function quoteForCmd(arg) {
-  if (arg === '') return '""';
-  if (!/[\s"&|<>^%]/.test(arg)) return arg;
-  return `"${arg.replace(/"/g, '""')}"`;
+// Fichero de `edit`: ".env.prod" o ".env.prod.enc". Sin nombre, .env.enc o el único que haya.
+function encToEdit(o) {
+  const names = [...o._, ...(o.files || [])];
+  if (names.length > 1) throw new Error('edit trabaja con un solo fichero');
+  if (names.length === 1) {
+    const f = names[0].endsWith('.enc') ? names[0] : `${names[0]}.enc`;
+    if (!fs.existsSync(f)) throw new Error(`No existe ${f}`);
+    return f;
+  }
+  const all = project.findEncFiles(fs.readdirSync('.'));
+  if (all.includes(lib.DEFAULT_FILE)) return lib.DEFAULT_FILE;
+  if (all.length === 0) throw new Error('No hay ningún .env*.enc en esta carpeta');
+  if (all.length > 1) throw new Error(`Di cuál: hello-env edit FICHERO (${all.join(', ')})`);
+  return all[0];
+}
+
+async function editEnc(o, opts = {}) {
+  const file = encToEdit(o);
+  const name = path.basename(file).slice(0, -4);
+  const { command, program, keepsHistory } = pickEditor({ editor: o.editor });
+  let diff;
+  const saved = await lib.editFile(file, async (text) => {
+    console.error(`Abriendo ${name} con ${program}. Guarda y cierra para volver a cifrarlo.`);
+    if (keepsHistory) {
+      console.error(`Ojo: ${program} guarda copias en claro en su historial local. Desactívalo (workbench.localHistory.enabled) o usa --editor con otro.`);
+    }
+    const next = await editText(text, {
+      name,
+      command,
+      waitForUser: () => readLine('Cuando hayas guardado y cerrado el fichero, pulsa Enter (Ctrl+C = descartar) '),
+    });
+    diff = diffVars(lib.parse(text), lib.parse(next));
+    if (Object.keys(lib.parse(text)).length && Object.keys(lib.parse(next)).length === 0
+      && !(await ask(`${name} se queda sin ninguna variable. ¿Guardarlo así?`, false))) return null;
+    return next;
+  }, { who: 'hello-env edit', ...opts });
+  if (!saved) { console.error(`Sin cambios: ${file} sigue igual.`); return 0; }
+  console.error(`${file} cifrado de nuevo. La copia en claro se borró.`);
+  for (const [label, names] of [['Añadidas', diff.added], ['Cambiadas', diff.changed], ['Quitadas', diff.removed]]) {
+    if (names.length) console.error(`  ${label}: ${names.join(', ')}`);
+  }
+  return 0;
 }
 
 async function main(argv) {
@@ -422,7 +501,7 @@ async function main(argv) {
       if (!o.rest || o.rest.length === 0) throw new Error('Falta el comando: hello-env run -- COMANDO');
       const env = { ...process.env };
       lib.config({ path: o.files || [lib.DEFAULT_FILE], override: o.override, env, who: o.rest.join(' ') });
-      const commandLine = o.rest.map(quoteForCmd).join(' ');
+      const commandLine = o.rest.map((a) => quoteArg(a)).join(' ');
       closeInput();
       const child = spawn(commandLine, { stdio: 'inherit', env, shell: true, windowsHide: false });
       return await new Promise((resolve) => {
@@ -430,6 +509,9 @@ async function main(argv) {
         child.on('error', (e) => { console.error(e.message); resolve(1); });
       });
     }
+
+    case 'edit':
+      return editEnc(o);
 
     case 'set': {
       single('set');
@@ -489,4 +571,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { ask, askRecovery, closeInput };
+module.exports = { ask, askRecovery, chooseFiles, editEnc, parseArgs, closeInput };

@@ -63,7 +63,7 @@ npx hello-env init
 |---|---|
 | **1. Windows Hello / Touch ID** | En Windows, si Hello no está configurado, abre *Configuración > Opciones de inicio de sesión* y te espera. En Mac, si faltan las herramientas de Xcode, abre su instalador y te espera. |
 | **2. Clave** | La crea en el TPM (Windows) o en el Secure Enclave (Mac). Pide tu gesto. |
-| **3. `.env*` → `.env*.enc`** | Encuentra tus `.env`, los cifra juntos, ofrece frase de recuperación, comprueba que se descifran y borra los originales. Deja en paz `.env.example` y similares. |
+| **3. `.env*` → `.env*.enc`** | Encuentra tus `.env`, te deja elegir cuáles cifrar, los cifra juntos, ofrece frase de recuperación, comprueba que se descifran y borra los originales. Deja en paz `.env.example` y similares. |
 | **4. `.gitignore`** | Añade los `.env` y sus `.enc` (estos solo se abren en tu equipo, en git no sirven). |
 | **5. `package.json`** | Te enseña cómo quedaría cada script con `hello-env run` y lo cambia si dices que sí, sin reformatear el fichero. |
 
@@ -85,7 +85,7 @@ flowchart LR
 - Esa clave de datos va envuelta con una clave que pide el gesto **en cada uso**:
   - **Windows:** RSA-2048 de Windows Hello (proveedor *Microsoft Passport*).
   - **Mac:** P-256 en el Secure Enclave con control de acceso `userPresence`. Se envuelve con ECIES (ECDH + HKDF-SHA256 + AES-256-GCM) y solo el chip hace el ECDH para abrir. En `~/.hello-env/keys/` queda la parte pública y un blob que solo sirve en ese Mac. El ayudante en Swift (`src/mac/hello-env-se.swift`) se compila la primera vez y se guarda en `~/Library/Caches/hello-env`.
-- **Cifrar no pide Hello; descifrar, sí.** Las variables solo existen en la memoria del proceso que las pidió y de sus hijos. Nunca se escriben en disco.
+- **Cifrar no pide Hello; descifrar, sí.** Las variables solo existen en la memoria del proceso que las pidió y de sus hijos. Solo se escriben en disco si tú lo pides (`edit`, `eject`).
 
 ## Varios `.env`
 
@@ -105,12 +105,33 @@ Así `npm run dev` **nunca** recibe los secretos de producción. Lo que no encaj
 npx hello-env run -f .env.enc -f .env.staging.enc -- node scripts/deploy.js
 ```
 
+### Cifrar solo algunos
+
+¿Tu `.env` es de sandbox y solo te importa proteger `.env.prod`? Elígelo en la lista que enseña `init`, o díselo directamente:
+
+```powershell
+npx hello-env init .env.prod
+```
+
+El `.env` se queda en claro y `npm run dev` no pide nada. `npm run build` pide la huella, y lo de `.env.prod` manda sobre lo que Next o Vite lean del `.env`.
+
+## Editar
+
+```powershell
+npx hello-env edit .env.prod
+```
+
+Pide la huella, abre el fichero en tu editor y, al guardar y cerrar, lo vuelve a cifrar. Te dice qué variables cambiaron, sin enseñar valores. Usa `--editor`, `VISUAL`, `EDITOR` o el del sistema (Bloc de notas o nano), en ese orden.
+
+> **Ojo:** mientras editas hay una copia en claro en una carpeta temporal tuya, fuera del proyecto. Se borra al terminar, también con Ctrl+C. VS Code, Cursor y similares guardan además su propio historial local: desactívalo (`workbench.localHistory.enabled`) o usa otro editor. Para cambiar una sola variable sin copia en disco, usa `hello-env set NOMBRE -f .env.prod.enc`.
+
 ## Comandos
 
 | Comando | Para qué |
 |---|---|
 | `hello-env init [FICHEROS…] [--yes]` | Asistente: deja el proyecto listo. |
 | `hello-env run [-f F]… [--override] -- CMD` | Descifra (una huella) y ejecuta `CMD` con las variables. |
+| `hello-env edit [F] [--editor CMD]` | Abre el fichero en tu editor y lo vuelve a cifrar al cerrar (una huella). |
 | `hello-env set NOMBRE [-f F]` | Pide el valor **oculto** (no queda en el historial) y lo guarda. |
 | `hello-env unset NOMBRE [-f F]` | Quita una variable. |
 | `hello-env decrypt [-f F] [--recovery]` | Saca el `.env` en claro por pantalla. |
@@ -119,7 +140,7 @@ npx hello-env run -f .env.enc -f .env.staging.enc -- node scripts/deploy.js
 | `hello-env eject [-f F]… [--recovery]` | Deshace `init`: deja los `.env` en claro y limpia los scripts. |
 | `hello-env delete-key --yes` | Borra la clave (de Windows Hello o del Secure Enclave). |
 
-Sin `-f`, los comandos usan `.env.enc`; `eject` y `recover` usan todos los `.env*.enc` de la carpeta.
+Sin `-f`, los comandos usan `.env.enc`; `edit`, si no existe, usa el único `.env*.enc` que haya; `eject` y `recover` usan todos los `.env*.enc` de la carpeta.
 
 ### Desde código
 

@@ -37,6 +37,21 @@ function findEncFiles(names) {
   return names.filter((n) => n.endsWith('.enc') && suffixOf(n) !== null && !TEMPLATE.test(suffixOf(n))).sort(byRank);
 }
 
+// Respuesta a "¿cuáles cifro?": números o nombres separados por comas o espacios.
+// Vacío = todos, "n" o "0" = ninguno. null si algo no se entiende.
+function parseSelection(answer, files) {
+  const a = String(answer).trim();
+  if (a === '' || /^(?:s|si|sí|y|yes|todos|all)$/i.test(a)) return files;
+  if (/^(?:n|no|0|ninguno)$/i.test(a)) return [];
+  const chosen = new Set();
+  for (const t of a.split(/[\s,]+/).filter(Boolean)) {
+    const f = /^\d+$/.test(t) ? files[Number(t) - 1] : files.find((x) => x === t);
+    if (!f) return null;
+    chosen.add(f);
+  }
+  return files.filter((f) => chosen.has(f));
+}
+
 // --- Qué ficheros carga cada script (convención de Next y Vite) ----------------
 
 const MODES = {
@@ -165,6 +180,7 @@ function escapeRe(s) {
 module.exports = {
   findEnvFiles,
   findEncFiles,
+  parseSelection,
   filesForScript,
   ensureGitignore,
   wrappableScripts,
