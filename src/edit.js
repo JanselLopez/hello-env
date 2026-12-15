@@ -1,5 +1,6 @@
 'use strict';
-// Abre un texto descifrado en el editor del usuario y devuelve lo que guardó.
+// `hello-env edit --editor`: abre el texto descifrado en un editor externo y
+// devuelve lo que guardó. (Sin --editor se usa tui.js, que no toca el disco.)
 // Mientras se edita existe una copia en claro, en una carpeta temporal privada
 // (fuera del proyecto). Se borra siempre: al terminar, si algo falla o con Ctrl+C.
 const fs = require('node:fs');
@@ -21,9 +22,9 @@ function programOf(command) {
   return program.split(/[\\/]/).pop().replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
 }
 
-// --editor, VISUAL, EDITOR o el del sistema.
-function pickEditor({ editor, env = process.env, platform = process.platform } = {}) {
-  let command = editor || env.VISUAL || env.EDITOR || (platform === 'win32' ? 'notepad' : 'nano');
+// Prepara el comando de --editor.
+function pickEditor(editor) {
+  let command = editor;
   const program = programOf(command);
   const flag = WAIT_FLAG[program];
   if (flag && !/\s(?:--wait|-w)(?:\s|$)/.test(command)) command += ` ${flag}`;

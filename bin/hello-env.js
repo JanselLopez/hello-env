@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const lib = require('../src/index');
 const project = require('../src/project');
 const { pickEditor, quoteArg, editText, diffVars } = require('../src/edit');
+const { editInTerminal } = require('../src/tui');
 
 const HELP = `hello-env: .env cifrados con Windows Hello (Windows) o Touch ID (macOS)
 
@@ -32,10 +33,11 @@ Uso:
       se abren con un solo gesto. Sin --override no pisa variables que ya existan.
 
   hello-env edit [FICHERO] [--editor COMANDO]
-      Abre el fichero descifrado en tu editor y lo vuelve a cifrar al cerrar
-      (un solo gesto). Vale ".env.prod" o ".env.prod.enc". Editor: --editor,
-      VISUAL, EDITOR o el del sistema. Mientras editas hay una copia en claro en
-      una carpeta temporal tuya, que se borra al terminar.
+      Edita el fichero en la propia terminal y lo vuelve a cifrar al guardar
+      (un solo gesto). Vale ".env.prod" o ".env.prod.enc". Todo en memoria: no
+      escribe nada en claro en el disco.
+      --editor  usa otro editor (notepad, vim, "code"...). Ojo: mientras editas
+                hay una copia en claro en una carpeta temporal, que se borra al terminar.
   hello-env set NOMBRE [-f .env.enc]      Pide el valor (oculto) y lo guarda
   hello-env unset NOMBRE [-f .env.enc]    Quita la variable
   hello-env decrypt [-f .env.enc] [--recovery]
@@ -423,25 +425,34 @@ function encToEdit(o) {
 async function editEnc(o, opts = {}) {
   const file = encToEdit(o);
   const name = path.basename(file).slice(0, -4);
-  const { command, program, keepsHistory } = pickEditor({ editor: o.editor });
-  let diff;
-  const saved = await lib.editFile(file, async (text) => {
+  const external = async (text) => {
+    const { command, program, keepsHistory } = pickEditor(o.editor);
     console.error(`Abriendo ${name} con ${program}. Guarda y cierra para volver a cifrarlo.`);
+    console.error('Mientras editas hay una copia en claro en una carpeta temporal; se borra al terminar.');
     if (keepsHistory) {
       console.error(`Ojo: ${program} guarda copias en claro en su historial local. Desactívalo (workbench.localHistory.enabled) o usa --editor con otro.`);
     }
-    const next = await editText(text, {
+    return editText(text, {
       name,
       command,
       waitForUser: () => readLine('Cuando hayas guardado y cerrado el fichero, pulsa Enter (Ctrl+C = descartar) '),
     });
+  };
+  // Antes de pedir el gesto: sin terminal no hay dónde editar.
+  if (!o.editor && !(process.stdin.isTTY && process.stdout.isTTY)) {
+    throw new Error('edit necesita una terminal interactiva. Para cambiar una variable: hello-env set NOMBRE');
+  }
+  let diff;
+  const saved = await lib.editFile(file, async (text) => {
+    const next = o.editor ? await external(text) : await editInTerminal(text, { name });
+    if (next == null) return null;
     diff = diffVars(lib.parse(text), lib.parse(next));
     if (Object.keys(lib.parse(text)).length && Object.keys(lib.parse(next)).length === 0
       && !(await ask(`${name} se queda sin ninguna variable. ¿Guardarlo así?`, false))) return null;
     return next;
   }, { who: 'hello-env edit', ...opts });
   if (!saved) { console.error(`Sin cambios: ${file} sigue igual.`); return 0; }
-  console.error(`${file} cifrado de nuevo. La copia en claro se borró.`);
+  console.error(`${file} cifrado de nuevo.`);
   for (const [label, names] of [['Añadidas', diff.added], ['Cambiadas', diff.changed], ['Quitadas', diff.removed]]) {
     if (names.length) console.error(`  ${label}: ${names.join(', ')}`);
   }

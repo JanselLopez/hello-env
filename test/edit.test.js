@@ -54,13 +54,11 @@ test('init pregunta cuáles cifrar y repite si no entiende la respuesta', () => 
   assert.match(r.stderr, /No entiendo "7"/);
 });
 
-test('editor: orden de preferencia y --wait', () => {
-  assert.equal(pickEditor({ env: {}, platform: 'win32' }).command, 'notepad');
-  assert.equal(pickEditor({ env: {}, platform: 'darwin' }).command, 'nano');
-  assert.equal(pickEditor({ env: { EDITOR: 'vim', VISUAL: 'code' } }).command, 'code --wait');
-  assert.equal(pickEditor({ env: { EDITOR: 'code -w' } }).command, 'code -w');
-  assert.equal(pickEditor({ editor: 'vim', env: { EDITOR: 'code' } }).command, 'vim');
-  const full = pickEditor({ editor: '"C:\\Archivos x\\code.cmd" -n', env: {} });
+test('--editor: añade --wait a los que lo necesitan', () => {
+  assert.equal(pickEditor('vim').command, 'vim');
+  assert.equal(pickEditor('code').command, 'code --wait');
+  assert.equal(pickEditor('code -w').command, 'code -w');
+  const full = pickEditor('"C:\\Archivos x\\code.cmd" -n');
   assert.equal(full.command, '"C:\\Archivos x\\code.cmd" -n --wait');
   assert.equal(full.keepsHistory, true);
 });
